@@ -4,14 +4,14 @@
   "description": "Lean MCP server for multi-agent roundtable deliberations across t3code, Claude Code, Codex, Antigravity, and OpenCode",
   "type": "module",
   "bin": {
-    "roundtable-mcp": "./dist/server.js"
+    "roundtable-mcp": "./dist/index.js"
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
-    "start": "node dist/server.js",
-    "dev": "tsx src/server.ts"
+    "test": "node --test test/runner.test.ts test/quorum-archive.test.ts",
+    "start": "node dist/index.js",
+    "dev": "node src/index.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",

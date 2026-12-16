@@ -1,6 +1,8 @@
 # Agent-Roundtable Cue Prompts & One-Screen Leader Runbook
 
-Use this page when you want an AI agent (Antigravity/Gemini, Claude Code, Codex, or GitHub Copilot) to lead a **real, multi-round, multi-agent deliberation** in *any* repository—fast, read-only per seat, with zero simulated voices.
+Use this page when you want an AI agent (`t3code`, Antigravity/Gemini, Claude Code, Codex, OpenCode, or GitHub Copilot) to lead a **real, multi-round, multi-agent deliberation** in *any* repository—fast, read-only per seat, with zero simulated voices.
+
+> **MCP-first option:** If you have **`roundtable-mcp`** configured in `t3code`, Claude Code, Codex, `agy`, or OpenCode (see [`mcp/README.md`](../../mcp/README.md)), the leader agent can call `roundtable_preflight`, `roundtable_run_round`, `roundtable_check_quorum`, and `roundtable_archive` directly instead of shelling out manually. The cue prompts below work with *both* the MCP server and the manual CLI runbook.
 
 ---
 

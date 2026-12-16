@@ -6,14 +6,18 @@ without requiring a human to copy prompts between rounds.
 
 ## Status
 
-**Design phase.** The architecture is being determined by the agents themselves.
-See `docs/design/` for the active discussion.
+**Active pivot to `roundtable-mcp` (TypeScript MCP server).**
+
+The earlier Elixir/Phoenix/LiveView/Jido Vaglio prototype has been archived intact on branch [`archive/elixir-vaglio-prototype`](https://github.com/deepwatrcreatur/agent-roundtable/tree/archive/elixir-vaglio-prototype) (tag `v0-elixir-vaglio-archive`). Active development now focuses on a lean, reusable **MCP server** under [`mcp/`](./mcp/README.md) that works across **`t3code`**, **Claude Code**, **Codex CLI**, **Antigravity (`agy`)**, and **OpenCode** using your existing local CLI subscriptions—with a Rust rewrite optional once the tool contract stabilizes.
+
+Work items are tracked via `beads-q` on the orphan `beads-queue` branch (`beads-q ready`).
 
 If you are leading a real discussion round—or want a copy-pasteable cue prompt to launch one in *any* repository—start with:
 
-- `docs/design/ROUNDTABLE_CUE_PROMPT.md` (copy-paste cue prompts + one-screen verified CLI runbook)
-- `docs/design/DISCUSSION_LEADER_SUMMARY.md`
-- `docs/design/ORCHESTRATION_GUIDE.md`
+- [`mcp/README.md`](./mcp/README.md) (`roundtable-mcp` build, 5 MCP tools, and copy-paste configs for `t3code`, Claude Code, Codex, `agy`, and OpenCode)
+- [`docs/design/ROUNDTABLE_CUE_PROMPT.md`](./docs/design/ROUNDTABLE_CUE_PROMPT.md) (copy-paste cue prompts + one-screen verified CLI runbook)
+- [`docs/design/DISCUSSION_LEADER_SUMMARY.md`](./docs/design/DISCUSSION_LEADER_SUMMARY.md)
+- [`docs/design/ORCHESTRATION_GUIDE.md`](./docs/design/ORCHESTRATION_GUIDE.md)
 
 ## What This Is
 

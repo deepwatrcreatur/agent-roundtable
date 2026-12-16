@@ -33,7 +33,21 @@ being built now.
 
 ---
 
-## How to claim a work item
+## Work queue (`beads-q`)
+
+Active implementation tasks live on the orphan `beads-queue` branch—use `beads-q` from any worktree:
+
+```sh
+beads-q ready
+beads-q update <id> --claim --actor <you>
+beads-q close <id> --reason "<what was done, commit/PR>" --actor <you>
+```
+
+Never commit `.beads/` to `main`. The older Elixir/Phoenix Vaglio prototype is preserved on branch `archive/elixir-vaglio-prototype` (tag `v0-elixir-vaglio-archive`); active code lives in `mcp/` (`roundtable-mcp`, TypeScript MCP server).
+
+---
+
+## How to claim a legacy work item
 
 1. Find a `ready` item in `docs/work-items/README.md`.
 2. Open its file and read the full scope, interface, and done-criteria.
@@ -93,15 +107,12 @@ care which.
 
 ## Key design decisions (short version)
 
-- **Runtime:** Jido 2.0 (Elixir). Do not propose a different runtime.
-- **Shared state:** GitHub Issues (active turns) + git files (durable artifacts).
-- **Agent invocation:** `claude -p`, `codex exec -`, `agy -p` in v1.
-  OpenCode HTTP API for Copilot/OpenCode Go in v2.
+- **Active Runtime:** Lean TypeScript MCP server (`mcp/`, Node 24 + `@modelcontextprotocol/sdk`, stdio transport) usable from `t3code`, Claude Code, Codex, `agy`, and OpenCode. *(The earlier Elixir/Jido prototype is archived on `archive/elixir-vaglio-prototype` / tag `v0-elixir-vaglio-archive`.)*
+- **Shared state:** Embedded markdown discussions (`docs/discussions/NN-<slug>.md` + `README.md`) in the target repo.
+- **Agent invocation:** Parallel read-only subprocesses (`codex exec --sandbox read-only`, `claude -p --permission-mode plan --tools ""`, `copilot -s --no-ask-user`, `agy --mode plan --sandbox -p`, `opencode run` with read-only permissions, plus DeepSeek HTTPS API).
 - **Round enrichment:** optional free-model/OpenCode-style seats are encouraged
   when they add genuine extra coverage, but they are experimental supplements,
   not replacements for the primary requested roster.
-- **Side effects:** the orchestrator owns all `gh` calls. Agents only produce prose.
-- **Storage abstraction:** `Roundtable.Actions.Gh` for Issues;
-  `Roundtable.Actions.Git` for file commits. Keep them separate.
+- **No simulated voices:** Missing prerequisites fail fast in `roundtable_preflight`; seat errors mark a round `degraded: true` and block closure.
 
 Full rationale is in `docs/design/DECISION.md`.
