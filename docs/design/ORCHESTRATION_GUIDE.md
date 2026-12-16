@@ -3,8 +3,17 @@
 This guide is for the human or agent acting as the **discussion leader** for a
 real Vaglio / `agent-roundtable` round.
 
-If you need the shortest possible entry point, start with
-`docs/design/DISCUSSION_LEADER_SUMMARY.md` and then come back here.
+If you need the shortest possible entry point or a copy-pasteable cue prompt,
+start with:
+
+- `docs/design/ROUNDTABLE_CUE_PROMPT.md`
+- `docs/design/DISCUSSION_LEADER_SUMMARY.md`
+
+and then come back here.
+
+*(Local repo layout note: on this host, `/home/deepwatrcreatur/Projects/flakes/agent-roundtable`
+is a **bare** Git repository; its checked-out `main` worktree is at
+`/home/deepwatrcreatur/Projects/worktrees/agent-roundtable/main`.)*
 
 It exists to prevent repeated failure on the same operational problems:
 
@@ -238,16 +247,50 @@ Write the shared prompt to a temp file so all voices answer the **same** round:
 
 ## 6. Running the voices
 
+Run all external seats **in parallel** from `/tmp` in read-only prose mode so
+rounds finish in minutes and no seat mutates the working tree. Whichever
+harness hosts the active conversation contributes its own independent voice
+directly instead of spawning a redundant subprocess for itself.
+
 ## 6.1 Codex
 
-Use the real CLI.
-
-Example pattern:
+Use the real CLI in **read-only** mode with stdin (`-`), never `--full-auto`
+and never passing a bare filename as a positional prompt argument:
 
 ```bash
-cd /home/deepwatrcreatur/flakes/agent-roundtable
-codex exec /tmp/round_prompt.txt --skip-git-repo-check --full-auto --model gpt-5.4 \
-  > /tmp/codex_round.txt
+cd /tmp
+codex exec --skip-git-repo-check --sandbox read-only - \
+  < /tmp/round_prompt.txt \
+  > /tmp/codex_round.txt 2> /tmp/codex_round.err
+```
+
+Notes:
+
+- omit hardcoded `--model` unless you explicitly want to override the user's
+  configured default model
+- reasoning-heavy Round 1 prompts commonly take **2–4 minutes**; allow at least
+  240s and inspect `tail /tmp/codex_round.err` before assuming a hang
+
+## 6.1.1 Claude
+
+Use `--tools ""` so Claude Code returns pure prose without tool-permission
+prompts or extra repo-browsing turns:
+
+```bash
+cd /tmp
+claude -p --tools "" < /tmp/round_prompt.txt \
+  > /tmp/claude_round.txt 2> /tmp/claude_round.err
+```
+
+## 6.1.2 GitHub Copilot CLI (when another harness is leading)
+
+When Claude, Gemini/Antigravity, or Codex is the active discussion leader,
+invoke Copilot as a real standalone CLI seat:
+
+```bash
+cd /tmp
+copilot -p "$(cat /tmp/round_prompt.txt)" -s --no-ask-user \
+  > /tmp/copilot_round.txt 2> /tmp/copilot_round.err
 ```
 
 ## 6.2 Gemini
@@ -407,16 +450,16 @@ extra dissent, record the seat concretely, for example:
 - `OpenCode free-model seat: substantive via opencode/nemotron-3-super-free`
 - `OpenCode free-model seat: unavailable after model/provider failure`
 
-## 6.5 Copilot
+## 6.5 Discussion leader's own voice (Copilot, Gemini/Antigravity, Claude, or Codex)
 
-Copilot should contribute an explicit fourth voice in the discussion leader's
-own synthesis process, not just summarize the others.
+Whichever agent hosts the active conversation should contribute an explicit
+independent voice in the deliberation, not merely summarize the other seats.
 
 That means writing a real independent position answering the same prompt:
 
-- what Copilot agrees with
-- what Copilot disagrees with
-- what Copilot would surface as the main failure mode
+- what the leader agrees with
+- what the leader disagrees with
+- what the leader surfaces as the main failure mode
 - a satisfaction marker
 
 Valid markers are defined in `AGENTS.md` for this repo:
@@ -480,12 +523,21 @@ Store transient raw outputs in `/tmp/` while working, for example:
 
 Then persist the durable round note in:
 
-- `docs/design/rounds/`
+- `docs/design/rounds/` (for `agent-roundtable` itself), or
+- `docs/discussions/NN-<slug>.md` + `docs/discussions/README.md` (for **embedded
+  discussions** inside other project repos such as `unified-nix-configuration`,
+  `nix-router-optimized`, or `next-gen-code-forge`)
 
-Recommended files:
+Recommended files (inside `agent-roundtable`):
 
 - one dedicated round file, e.g. `round-49-open-source-controversy.md`
 - update `docs/design/rounds/historical-synthesis.md`
+
+Include an explicit **epistemic caveat** noting that multi-LLM agreement is
+model-generated architectural review, not empirical validation or independent
+human expert review. When a round leads to design-doc revisions, run a `grep`
+consistency audit across all edited files to confirm removed or narrowed claims
+do not survive in summaries, tables, or diagrams.
 
 The durable note should capture the consensus, not every raw paragraph.
 

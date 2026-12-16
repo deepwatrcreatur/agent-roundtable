@@ -1,13 +1,18 @@
 # Discussion Leader Summary
 
 If you are leading a real Vaglio / `agent-roundtable` discussion round and you
-only read one operational document, read this one first.
+only read one operational document, start with:
+
+- **`docs/design/ROUNDTABLE_CUE_PROMPT.md`** (copy-paste cue prompts + verified parallel read-only CLI commands)
+- **`docs/design/DISCUSSION_LEADER_SUMMARY.md`** (this file)
 
 For full detail, then continue to:
 
 - `AGENTS.md`
 - `docs/design/ORCHESTRATION_GUIDE.md`
 - `docs/design/rounds/historical-synthesis.md`
+
+*(Local layout note: on this host, `~/Projects/flakes/agent-roundtable` is a **bare** repo; the `main` worktree lives at `~/Projects/worktrees/agent-roundtable/main`.)*
 
 ---
 
@@ -128,7 +133,7 @@ such in the round note.
 
 ## 5. Real-round workflow
 
-### 5.1 Build one shared prompt
+### 5.1 Build one self-contained shared prompt
 
 Write the shared prompt to a temp file, for example:
 
@@ -136,15 +141,17 @@ Write the shared prompt to a temp file, for example:
 /tmp/round104_prompt.txt
 ```
 
-Every voice should answer the **same** prompt.
+Every voice should answer the **same** prompt. When reviewing documents or web pages in another repo, pack the distilled plain-text baseline directly into `/tmp/<slug>_r1_prompt.txt` so direct API seats (DeepSeek) and read-only prose CLI seats (`claude -p --tools ""`) review the exact same text in one shot.
 
-### 5.2 Run the voices
+### 5.2 Run the voices in parallel (read-only prose mode)
 
-- `Codex`: real `codex` CLI
-- `Gemini`: real `agy -p` (replacing deprecated `gemini-cli` / `gemini`)
-- `Claude`: real `claude -p`
-- `DeepSeek`: repo Elixir action or direct HTTP API with the CA bundle fix above
-- `Copilot`: an explicit independent position, not just a summary of others
+Whichever harness hosts the active conversation contributes its own explicit independent position directly; invoke every *other* available seat concurrently from `/tmp` so no seat mutates the repo:
+
+- `Codex`: `cd /tmp && codex exec --skip-git-repo-check --sandbox read-only - < /tmp/round_prompt.txt > /tmp/codex_round.txt 2> /tmp/codex_round.err` *(allow 240s+ for reasoning models; never pass `--full-auto` or a bare filename as a positional arg)*
+- `Claude`: `cd /tmp && claude -p --tools "" < /tmp/round_prompt.txt > /tmp/claude_round.txt 2> /tmp/claude_round.err`
+- `GitHub Copilot`: `cd /tmp && copilot -p "$(cat /tmp/round_prompt.txt)" -s --no-ask-user > /tmp/copilot_round.txt 2> /tmp/copilot_round.err` *(when another harness is leading; otherwise Copilot writes its independent voice directly)*
+- `Gemini`: `agy -p "$(cat /tmp/round_prompt.txt)" > /tmp/gemini_round.txt 2> /tmp/gemini_round.err` *(when another harness is leading; skip if Antigravity/Gemini is the active leader)*
+- `DeepSeek`: repo Elixir action or direct HTTP API with `--cacert /etc/ssl/certs/ca-certificates.crt` above
 - optional enrichment seat: a real OpenCode/free-model voice when it is
   available and likely to add value
 
@@ -159,16 +166,22 @@ Use `/tmp/` for raw outputs while working, e.g.:
 
 ### 5.4 Persist only the durable synthesis
 
-Write the durable round note in:
+For `agent-roundtable` itself, write the durable round note in:
 
 ```text
 docs/design/rounds/
 ```
 
-Then update:
+and update `docs/design/rounds/historical-synthesis.md`.
 
-- `docs/design/rounds/historical-synthesis.md`
-- any queue/index files affected
+For **embedded discussions inside other repositories** (e.g., `unified-nix-configuration`, `nix-router-optimized`, `next-gen-code-forge`), archive under:
+
+```text
+docs/discussions/NN-<slug>.md
+docs/discussions/README.md
+```
+
+When applying consensus edits to a design document, run a fast `grep` consistency audit across all edited files to ensure zero removed/revised claims survive before committing.
 
 Before declaring the round finished, commit and push the archival update unless
 the maintainer explicitly asked you to stop before publication.
@@ -212,11 +225,12 @@ source of truth for discussion leadership.
 
 Each durable round note should say:
 
-- which voices actually ran
+- which voices actually ran (exact harness/model and satisfaction marker per round)
 - whether any seat was degraded or retried
 - the main convergence
-- real disagreements that remained
+- real disagreements that remained (preserved by seat)
 - whether a rerun happened
+- an explicit **epistemic caveat**: multi-LLM agreement is useful architectural pressure-testing, not empirical validation or independent human security review
 
 Do **not** flatten real disagreement away just to make the round look neat.
 

@@ -9,10 +9,11 @@ without requiring a human to copy prompts between rounds.
 **Design phase.** The architecture is being determined by the agents themselves.
 See `docs/design/` for the active discussion.
 
-If you are leading a real discussion round, start with:
+If you are leading a real discussion round—or want a copy-pasteable cue prompt to launch one in *any* repository—start with:
 
+- `docs/design/ROUNDTABLE_CUE_PROMPT.md` (copy-paste cue prompts + one-screen verified CLI runbook)
 - `docs/design/DISCUSSION_LEADER_SUMMARY.md`
-- then `docs/design/ORCHESTRATION_GUIDE.md`
+- `docs/design/ORCHESTRATION_GUIDE.md`
 
 ## What This Is
 
