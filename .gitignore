@@ -1,1 +1,6 @@
 docs/design/rounds/.obsidian/
+
+# TypeScript roundtable-mcp build/runtime artifacts
+mcp/node_modules/
+mcp/dist/
+.roundtable-runs/
