@@ -109,3 +109,38 @@ test("MCP server exposes five tools and checks injected round results", async t 
   });
   assert.deepEqual(JSON.parse(response.content[0].text), { round, quorum: checkQuorum(round) });
 });
+
+test("run_round sends rising progress heartbeats, only to clients that ask", async () => {
+  const server = createRoundtableServer({
+    heartbeatMs: 10,
+    preflight: async () => assert.fail("not called"),
+    runRound: async (_input, { onSeatDone }) => {
+      await new Promise(resolve => setTimeout(resolve, 60));
+      onSeatDone(round.turns[0]);
+      return round;
+    },
+  });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "1" });
+  let notifications = 0;
+  client.fallbackNotificationHandler = async () => { notifications++; };
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  const request = {
+    name: "roundtable_run_round",
+    arguments: { repoPath: ".", brief: "b", roundNumber: 1, roster: ["codex"] },
+  };
+
+  const seen: Array<{ progress: number; message?: string }> = [];
+  // The 40 ms request timeout only survives a 60 ms round because beats reset it.
+  await client.callTool(request, undefined, {
+    onprogress: p => { seen.push(p); }, timeout: 40, resetTimeoutOnProgress: true,
+  });
+  assert.ok(seen.length >= 3, `only ${seen.length} notifications`);
+  assert.deepEqual(seen.map(p => p.progress), seen.map((_, i) => i + 1));
+  assert.match(seen[0].message!, /0\/1 seats done.*waiting on codex/);
+  assert.match(seen.at(-1)!.message!, /1\/1 seats done/);
+
+  await client.callTool(request);
+  assert.equal(notifications, 0);
+  await client.close();
+});

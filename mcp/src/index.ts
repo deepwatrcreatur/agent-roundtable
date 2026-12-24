@@ -31,7 +31,7 @@ async function main(): Promise<void> {
   hydrateDeepSeekKeyFromAgenix();
   const server = createRoundtableServer({
     preflight: (roster) => roundtablePreflight(roster),
-    runRound: (input) => roundtableRunRound(input),
+    runRound: (input, hooks) => roundtableRunRound(input, hooks),
   });
   const transport = new StdioServerTransport();
   await server.connect(transport);

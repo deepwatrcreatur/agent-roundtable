@@ -4,11 +4,12 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve as resolvePath } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { buildSeatCommand, checkSeatAvailable } from "./adapters.js";
+import { buildSeatCommand, checkSeatAvailable, MAX_ARG_BYTES } from "./adapters.js";
 import type {
   ExecFn,
   ExecResult,
@@ -32,6 +33,8 @@ export interface RunnerInternals {
   exec?: ExecFn;
   fetch?: typeof globalThis.fetch;
   env?: NodeJS.ProcessEnv;
+  /** Called as each seat finishes, whatever its status. */
+  onSeatDone?: (turn: SeatTurnResult) => void;
 }
 
 /**
@@ -221,7 +224,7 @@ async function runHttp(
 
 function errorMessage(err: unknown): string {
   if (!(err instanceof Error)) return String(err);
-  // Prompts passed as one argument are capped by the OS (128 KiB on Linux).
+  // Only seats without a stdin or file handoff (dsh) can still hit this.
   if ((err as NodeJS.ErrnoException).code === "E2BIG") {
     return "Prompt is too large to pass to this CLI as an argument (E2BIG)";
   }
@@ -250,23 +253,43 @@ export async function roundtableRunRound(
   const started = new Date();
   const stamp = started.toISOString().replace(/[:.]/g, "-");
   const roundId = `round-${input.roundNumber}-${stamp}-${randomBytes(3).toString("hex")}`;
-  const transcriptDir = join(input.repoPath, ".roundtable-runs", roundId);
+  // Created on first use and shared by all seats. Never defaults to repoPath:
+  // a round must leave the target repository clean.
+  let transcriptDir: Promise<string> | undefined;
+  const ensureTranscriptDir = () =>
+    (transcriptDir ??= (async () => {
+      if (!input.transcriptDir) return mkdtemp(join(tmpdir(), `roundtable-${roundId}-`));
+      const dir = join(resolvePath(input.repoPath, input.transcriptDir), roundId);
+      await mkdir(dir, { recursive: true });
+      return dir;
+    })());
 
   const runSeat = async (seat: SeatId): Promise<SeatTurnResult> => {
     const seatStart = performance.now();
     let raw: RawTurn;
+    let handoffDir: string | undefined;
     try {
+      if (Buffer.byteLength(prompt) > MAX_ARG_BYTES) {
+        handoffDir = await mkdtemp(join(tmpdir(), "roundtable-prompt-"));
+      }
       const command = buildSeatCommand(seat, prompt, input.repoPath, {
         opencodeModel: input.opencodeModel,
         deepseekModel: input.deepseekModel,
         env,
+        handoffDir,
       });
+      if (command.kind === "exec" && command.promptFile) {
+        await writeFile(command.promptFile.path, command.promptFile.content, "utf8");
+      }
       raw =
         command.kind === "http"
           ? await runHttp(command, timeoutMs, fetchFn)
           : await runExec(command, timeoutMs, exec, env);
     } catch (err) {
       raw = { status: "error", exitCode: null, stdout: "", error: errorMessage(err) };
+    } finally {
+      // A leftover temp file must not lose the turn.
+      if (handoffDir) await rm(handoffDir, { recursive: true, force: true }).catch(() => {});
     }
 
     const output = clean(raw.stdout);
@@ -286,14 +309,13 @@ export async function roundtableRunRound(
     if (raw.error) turn.error = raw.error;
 
     if (input.saveTranscripts !== false) {
-      const path = join(transcriptDir, `${seat}.md`);
       // Failed seats carry a footer so a partial transcript can't pass as a full turn.
       const footer =
         turn.status === "ok"
           ? ""
           : `\n\n---\n\n[roundtable] ${turn.status}: ${turn.error}\n${stderr ? `\n${stderr}\n` : ""}`;
       try {
-        await mkdir(transcriptDir, { recursive: true });
+        const path = join(await ensureTranscriptDir(), `${seat}.md`);
         await writeFile(path, raw.stdout + footer, "utf8");
         turn.transcriptPath = path;
       } catch (err) {
@@ -302,6 +324,7 @@ export async function roundtableRunRound(
         turn.error = turn.error ? `${turn.error}; ${note}` : note;
       }
     }
+    deps.onSeatDone?.(turn);
     return turn;
   };
 

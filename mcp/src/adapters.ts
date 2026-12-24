@@ -5,11 +5,19 @@
  * them (timeouts, fan-out, transcripts) is runner.ts's job.
  */
 
+import { join } from "node:path";
+
 import type { SeatId, SeatPreflightResult } from "./types.js";
 
 export const DEFAULT_DEEPSEEK_MODEL = "deepseek-chat";
 export const DEFAULT_OPENCODE_MODEL = "opencode/deepseek-v4.1-flash-free";
 export const DEEPSEEK_API_URL = "https://api.deepseek.com/v1/chat/completions";
+
+/**
+ * Linux refuses any single argument of 128 KiB or more (MAX_ARG_STRLEN, which
+ * counts the trailing NUL), however much total argv space is left.
+ */
+export const MAX_ARG_BYTES = 128 * 1024 - 1;
 
 export interface ExecOptions {
   cwd?: string;
@@ -44,6 +52,8 @@ export interface ExecSeatCommand {
   stdin?: string;
   /** Extra variables layered over the runner's environment. */
   env?: Record<string, string>;
+  /** File the runner must write before the seat starts and delete afterwards. */
+  promptFile?: { path: string; content: string };
 }
 
 export interface HttpSeatCommand {
@@ -64,6 +74,8 @@ export interface SeatCommandOptions {
    */
   deepseekTransport?: "http" | "dsh";
   env?: NodeJS.ProcessEnv;
+  /** Private directory for prompts too large for argv (seats without stdin). */
+  handoffDir?: string;
 }
 
 export interface SeatAdapter {
@@ -112,14 +124,14 @@ export const SEAT_ADAPTERS: Record<SeatId, SeatAdapter> = {
       args: [
         "--silent",
         "--no-ask-user",
-        "-p",
-        prompt,
         "--deny-tool",
         "write",
         "--deny-tool",
         "shell",
       ],
       cwd,
+      // Without -p, copilot takes piped stdin as the whole prompt.
+      stdin: prompt,
     }),
   },
   agy: {
@@ -127,12 +139,27 @@ export const SEAT_ADAPTERS: Record<SeatId, SeatAdapter> = {
     binary: () => "agy",
     // agy has no `chat` subcommand or `--no-write` flag; plan mode plus the
     // terminal sandbox are its read-only controls.
-    build: (prompt, cwd) => ({
-      kind: "exec",
-      command: "agy",
-      args: ["--mode", "plan", "--sandbox", "-p", prompt],
-      cwd,
-    }),
+    build: (prompt, cwd, opts) => {
+      const base = ["--mode", "plan", "--sandbox"];
+      if (Buffer.byteLength(prompt) <= MAX_ARG_BYTES || !opts.handoffDir) {
+        return { kind: "exec", command: "agy", args: [...base, "-p", prompt], cwd };
+      }
+      // agy ignores piped stdin in print mode, but plan mode can read files.
+      const path = join(opts.handoffDir, "agy-prompt.md");
+      return {
+        kind: "exec",
+        command: "agy",
+        args: [
+          ...base,
+          "--add-dir",
+          opts.handoffDir,
+          "-p",
+          `Read the file ${path} in full and respond to it as if its contents were this prompt.`,
+        ],
+        cwd,
+        promptFile: { path, content: prompt },
+      };
+    },
   },
   deepseek: {
     seat: "deepseek",
@@ -170,8 +197,9 @@ export const SEAT_ADAPTERS: Record<SeatId, SeatAdapter> = {
     build: (prompt, cwd, opts) => ({
       kind: "exec",
       command: "opencode",
-      args: ["run", "-m", opts.opencodeModel ?? DEFAULT_OPENCODE_MODEL, prompt],
+      args: ["run", "-m", opts.opencodeModel ?? DEFAULT_OPENCODE_MODEL],
       cwd,
+      stdin: prompt,
       // `opencode run` has no read-only flag and its default agent may edit.
       env: { OPENCODE_PERMISSION: JSON.stringify({ edit: "deny", bash: "deny" }) },
     }),
