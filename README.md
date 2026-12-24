@@ -73,118 +73,20 @@ is the termination signal the orchestrator reads.
 The architecture is determined by the agents in `docs/design/`. Human review
 happens at the decision stage, not between rounds.
 
-## Standalone Vaglio deployment
+## Nix
 
-This repo now contains a **standalone** Nix flake and NixOS modules so users do
-not need to fork `unified-nix-configuration` just to run Vaglio.
-
-### Quick start: generic LXC-style profile
-
-From this repository root:
+The flake packages the MCP server; the build runs its unit tests and a stdio
+smoke test against the installed binary.
 
 ```bash
-sudo nixos-rebuild switch --flake .#vaglio
+nix run github:deepwatrcreatur/agent-roundtable#roundtable-mcp
+nix flake check
 ```
 
-Before any live deploy on a shared `vaglio` host, run the read-only preflight:
+`overlays.default` adds `pkgs.roundtable-mcp`. Changing `mcp/package-lock.json`
+means updating `npmDepsHash` in `mcp/package.nix`.
 
-```bash
-./scripts/vaglio-readonly-preflight.sh
-nix run .#vaglio-readonly-preflight
-```
-
-If another agent is already rebuilding or restarting services on the same CT,
-stop and hand off. Parallel branch work is fine; overlapping live deploy actions
-against the same host are not.
-
-After a live deploy, run the smoke check:
-
-```bash
-./scripts/vaglio-post-deploy-smoke.sh
-nix run .#vaglio-post-deploy-smoke
-```
-
-That smoke check now validates the public `forgejo`, `kubernetes`, and
-`nixpkgs` demo surfaces, not just one sample route. It treats the local
-container endpoint as authoritative and uses the router/public hostname probe as
-best-effort.
-
-Helper script notes live in:
-
-```bash
-./scripts/README.md
-```
-
-That profile gives you:
-
-- the Phoenix / LiveView web service on port `4000`
-- the `roundtable` CLI
-- a local maintainer toolchain for CLI/TUI-style workflows:
-  `git`, `gh`, `dolt`, `jj`, and `tmux`
-- no dependency on private homelab inventory or aspects
-
-### What it does **not** require
-
-- `unified-nix-configuration`
-- your homelab inventory
-- agenix
-- Authentik / OIDC
-
-### Standalone installer ISO
-
-If you want an installer image from this repo directly, build:
-
-```bash
-nix build .#nixosConfigurations.vaglio-installer.config.system.build.isoImage
-```
-
-That gives you a minimal NixOS installer ISO with:
-
-- SSH enabled
-- your existing public SSH key authorized for the `nixos` user
-- `git`, `curl`, `wget`, and `vim`
-- no dependency on `unified-nix-configuration`
-
-The ISO is only an install/bootstrap environment. The actual Vaglio service
-configuration still lives in this flake's modules and profiles.
-
-If you do not provide a `SECRET_KEY_BASE`, the standalone module will generate
-one in its state directory automatically on first start.
-
-### Optional credentials
-
-The standalone service can run with no model credentials at all, but GitHub and
-multi-model features become available if you set any of these module options:
-
-- `services.roundtable.githubTokenFile`
-- `services.roundtable.anthropicApiKeyFile`
-- `services.roundtable.openaiApiKeyFile`
-- `services.roundtable.geminiApiKeyFile`
-- `services.roundtable.deepseekApiKeyFile`
-
-These should point at **local or encrypted secret files**, not checked-in raw
-credentials. For example:
-
-```nix
-services.roundtable = {
-  githubTokenFile = "/var/lib/roundtable-secrets/github-token";
-  geminiApiKeyFile = "/var/lib/roundtable-secrets/gemini-api-key";
-  deepseekApiKeyFile = "/var/lib/roundtable-secrets/deepseek-api-key";
-};
-```
-
-Do not commit plaintext secrets to this repository, even if the service itself
-is public.
-
-### Reusing the module in your own flake
-
-You can also import the service/profile modules directly:
-
-- `nixosModules.roundtable`
-- `nixosModules.vaglio-base`
-- `nixosModules.vaglio-lxc`
-- `nixosModules.vaglio-installer-iso`
-
-The current focus is the **Elixir app** and a **CLI/TUI-capable environment**.
-The richer OpenCode/dmux TUI remains a later work item, but the standalone
-profile already ships the local tools that workflow depends on.
+The Vaglio NixOS modules, host configurations and `roundtable` CLI wrappers were
+removed with the Elixir app they ran; they remain on
+`archive/elixir-vaglio-prototype`. The read-only helpers for the `vaglio` host,
+described in [`scripts/README.md`](./scripts/README.md), stay until it is retired.

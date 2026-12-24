@@ -26,6 +26,11 @@ node /path/to/agent-roundtable/mcp/dist/index.js
 Point MCP clients at that exact `node .../dist/index.js` command (see
 [Client Configuration](#client-configuration)).
 
+With Nix, no checkout or build is needed: `nix run
+github:deepwatrcreatur/agent-roundtable#roundtable-mcp` starts the server, and an
+installed package provides a `roundtable-mcp` command to use in place of
+`node .../dist/index.js` below.
+
 ## MCP Tools
 
 All five tools return MCP structured content plus a readable JSON summary. Seat

@@ -12,9 +12,10 @@ import type { RunRoundInput, SeatId } from "../src/types.ts";
 
 // Sources import "./x.js" (what tsc emits); plain `node --test` strips types but
 // does not map .js back to .ts, so do that for our own src files.
+const SRC = new URL("../src/", import.meta.url).href;
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("./") && context.parentURL?.includes("/mcp/src/")) {
+    if (specifier.startsWith("./") && context.parentURL?.startsWith(SRC)) {
       return nextResolve(specifier.replace(/\.js$/, ".ts"), context);
     }
     return nextResolve(specifier, context);
