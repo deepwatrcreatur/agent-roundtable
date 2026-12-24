@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -12,16 +12,17 @@ import type { RunRoundInput, SeatId } from "../src/types.ts";
 
 // Sources import "./x.js" (what tsc emits); plain `node --test` strips types but
 // does not map .js back to .ts, so do that for our own src files.
+const SRC = new URL("../src/", import.meta.url).href;
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("./") && context.parentURL?.includes("/mcp/src/")) {
+    if (specifier.startsWith("./") && context.parentURL?.startsWith(SRC)) {
       return nextResolve(specifier.replace(/\.js$/, ".ts"), context);
     }
     return nextResolve(specifier, context);
   },
 });
 
-const { buildSeatCommand, DEEPSEEK_API_URL, SEAT_ADAPTERS } = await import("../src/adapters.ts");
+const { buildSeatCommand, DEEPSEEK_API_URL, MAX_ARG_BYTES, SEAT_ADAPTERS } = await import("../src/adapters.ts");
 const { execProcess, roundtablePreflight, roundtableRunRound } = await import("../src/runner.ts");
 
 const ALL_SEATS: SeatId[] = ["codex", "claude", "copilot", "agy", "deepseek", "opencode"];
@@ -136,10 +137,11 @@ describe("buildSeatCommand", () => {
     assert.equal(command.stdin, "PROMPT");
   });
 
-  test("copilot denies write and shell", () => {
+  test("copilot denies write and shell, with the prompt on stdin", () => {
     const args = exec("copilot").args.join(" ");
     assert.match(args, /--silent/);
-    assert.match(args, /-p PROMPT/);
+    assert.doesNotMatch(args, /-p|PROMPT/);
+    assert.equal(exec("copilot").stdin, "PROMPT");
     assert.match(args, /--deny-tool write --deny-tool shell/);
     assert.doesNotMatch(args, /--allow/);
   });
@@ -151,8 +153,9 @@ describe("buildSeatCommand", () => {
   test("opencode denies edit and bash, and honours the model override", () => {
     const command = exec("opencode");
     assert.deepEqual(command.args, [
-      "run", "-m", "opencode/deepseek-v4.1-flash-free", "PROMPT",
+      "run", "-m", "opencode/deepseek-v4.1-flash-free",
     ]);
+    assert.equal(command.stdin, "PROMPT");
     assert.deepEqual(JSON.parse(command.env!.OPENCODE_PERMISSION), { edit: "deny", bash: "deny" });
     assert.equal(exec("opencode", { opencodeModel: "x/y" }).args[2], "x/y");
   });
@@ -203,7 +206,7 @@ describe("roundtableRunRound", () => {
       {
         env: ENV,
         exec: async (_command, args, options) => {
-          prompts.push(options?.stdin ?? args.at(-1)!);
+          prompts.push(options?.stdin || args.at(-1)!);
           return ok("fine");
         },
       },
@@ -275,9 +278,60 @@ describe("roundtableRunRound", () => {
     assert.equal(timeoutMs, 180_000);
   });
 
-  test("saves raw transcripts but returns cleaned output", async () => {
-    const raw = "\u001b[32m[satisfied]\u001b[0m\n\n";
+  test("hands a brief over the argv limit to every exec seat intact", async () => {
+    const roster: SeatId[] = ["codex", "claude", "copilot", "agy", "opencode"];
+    const brief = "é".repeat(MAX_ARG_BYTES / 2 + 1);
+    let handoff: string | undefined;
+    const result = await roundtableRunRound(round({ roster, brief }), {
+      env: ENV,
+      exec: async (command, args, options) => {
+        for (const arg of args) assert.ok(Buffer.byteLength(arg) <= MAX_ARG_BYTES);
+        let prompt = options!.stdin;
+        if (command === "agy") {
+          handoff = args[args.indexOf("--add-dir") + 1];
+          assert.ok(!handoff.startsWith(repoPath));
+          prompt = await readFile(args.at(-1)!.match(/file (\S+)/)![1], "utf8");
+        }
+        assert.ok(prompt!.includes(brief), command);
+        return ok("fine");
+      },
+    });
+    assert.equal(result.degraded, false, JSON.stringify(result.turns));
+    assert.equal(existsSync(handoff!), false);
+  });
+
+  test("reports each seat as it finishes, including failures", async () => {
+    const done: string[] = [];
+    await roundtableRunRound(round(), {
+      env: ENV,
+      exec: async (command) => {
+        if (command === "claude") throw new Error("nope");
+        return ok("x");
+      },
+      onSeatDone: (turn) => done.push(`${turn.seat}:${turn.status}`),
+    });
+    assert.deepEqual(done.sort(), ["claude:error", "codex:ok"]);
+  });
+
+  test("saves transcripts outside the repository by default", async () => {
     const result = await roundtableRunRound(round({ saveTranscripts: undefined }), {
+      env: ENV,
+      exec: async () => ok("x"),
+    });
+    const dirs = result.turns.map((t) => dirname(t.transcriptPath!));
+    try {
+      assert.equal(dirs[0], dirs[1]);
+      assert.equal(dirname(dirs[0]), tmpdir());
+      assert.equal((await stat(dirs[0])).mode & 0o777, 0o700);
+      assert.equal(existsSync(join(repoPath, ".roundtable-runs")), false);
+    } finally {
+      await rm(dirs[0], { recursive: true, force: true });
+    }
+  });
+
+  test("saves raw transcripts under transcriptDir but returns cleaned output", async () => {
+    const raw = "\u001b[32m[satisfied]\u001b[0m\n\n";
+    const result = await roundtableRunRound(round({ saveTranscripts: true, transcriptDir: "runs" }), {
       env: ENV,
       fetch: noFetch,
       exec: async (command) =>
@@ -287,21 +341,21 @@ describe("roundtableRunRound", () => {
     assert.equal(codex.output, "[satisfied]");
     assert.equal(
       codex.transcriptPath,
-      join(repoPath, ".roundtable-runs", result.roundId, "codex.md"),
+      join(repoPath, "runs", result.roundId, "codex.md"),
     );
     assert.equal(await readFile(codex.transcriptPath!, "utf8"), raw);
     assert.match(await readFile(claude.transcriptPath!, "utf8"), /^half[^]*error: claude exited with code 1[^]*boom/);
   });
 
   test("writes nothing when saveTranscripts is false", async () => {
-    const result = await roundtableRunRound(round(), { env: ENV, exec: async () => ok("x") });
+    const result = await roundtableRunRound(round({ transcriptDir: "runs" }), { env: ENV, exec: async () => ok("x") });
     assert.equal(result.turns[0].transcriptPath, undefined);
-    assert.equal(existsSync(join(repoPath, ".roundtable-runs", result.roundId)), false);
+    assert.equal(existsSync(join(repoPath, "runs", result.roundId)), false);
   });
 
   test("keeps the turn when the transcript cannot be written", async () => {
     const result = await roundtableRunRound(
-      round({ repoPath: "/dev/null", saveTranscripts: true }),
+      round({ saveTranscripts: true, transcriptDir: "/dev/null" }),
       { env: ENV, exec: async () => ok("still here") },
     );
     assert.equal(result.degraded, false);

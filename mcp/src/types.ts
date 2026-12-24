@@ -51,6 +51,11 @@ export interface RunRoundInput {
   opencodeModel?: string;
   deepseekModel?: string;
   saveTranscripts?: boolean;
+  /**
+   * Parent directory for this round's transcripts; relative paths are resolved
+   * against repoPath. Defaults to a private directory under the OS temp dir.
+   */
+  transcriptDir?: string;
 }
 
 export interface SeatTurnResult {

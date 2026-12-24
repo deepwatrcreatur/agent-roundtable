@@ -26,6 +26,11 @@ node /path/to/agent-roundtable/mcp/dist/index.js
 Point MCP clients at that exact `node .../dist/index.js` command (see
 [Client Configuration](#client-configuration)).
 
+With Nix, no checkout or build is needed: `nix run
+github:deepwatrcreatur/agent-roundtable#roundtable-mcp` starts the server, and an
+installed package provides a `roundtable-mcp` command to use in place of
+`node .../dist/index.js` below.
+
 ## MCP Tools
 
 All five tools return MCP structured content plus a readable JSON summary. Seat
@@ -36,7 +41,7 @@ IDs are: `codex`, `claude`, `copilot`, `agy`, `deepseek`, `opencode`.
 Check that the requested seats are installed, runnable, and (for API seats)
 configured before starting a round.
 
-- **Input:** `seats` (optional `SeatId[]`; defaults to all supported seats).
+- **Input:** `roster` (`SeatId[]`, at least one).
 - **Output:** `{ ok, requested, missing, seats }`, where each seat entry has
   `{ seat, available, command?, version?, reason? }`.
 - Fails fast: any unavailable seat is listed in `missing` and `ok` is `false`.
@@ -48,10 +53,21 @@ read-only prose mode.
 
 - **Input:** `repoPath` (`string`), `brief` (`string`), `roundNumber` (`number`),
   `roster` (`SeatId[]`), and optional `priorSynthesis`, `timeoutMs`,
-  `opencodeModel`, `deepseekModel`, `saveTranscripts`.
+  `opencodeModel`, `deepseekModel`, `saveTranscripts`, `transcriptDir`.
 - **Output:** `{ roundId, roundNumber, repoPath, startedAt, completedAt,
   degraded, missingOrFailedSeats, turns }`. Each turn reports
   `{ seat, status, exitCode, durationMs, output, stderr?, transcriptPath?, error? }`.
+- **Transcripts** go to a private directory under the OS temp directory, so the
+  target repository stays clean; `transcriptPath` says where. Set `transcriptDir`
+  (relative paths are resolved against `repoPath`) to keep them, or
+  `saveTranscripts: false` to write none.
+- **Long rounds:** a round can take minutes, longer than the 60 s request timeout
+  many clients default to. When the client sends a progress token, the server
+  sends `notifications/progress` at once, every 15 s and as each seat finishes.
+  A client that ignores progress needs a longer tool timeout instead.
+- **Large briefs:** Linux limits one command argument to 128 KiB. Prompts go to
+  `codex`, `claude`, `copilot` and `opencode` on stdin, and to `agy` through a
+  temporary file above that size. Only the opt-in `dsh` transport keeps the limit.
 
 ### `roundtable_check_quorum`
 
